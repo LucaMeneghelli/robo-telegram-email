@@ -1,22 +1,22 @@
 import os
-import smtplib
-from email.mime.multipart import MIMEMultipart
-from email.mime.text import MIMEText
 from flask import Flask, request
+import requests
 
 app = Flask(__name__)
 
 CHAT_ID = str(os.environ.get("TELEGRAM_CHAT_ID"))
 EMAIL_REMETENTE = os.environ.get("EMAIL_REMETENTE")
-EMAIL_SENHA = os.environ.get("EMAIL_SENHA")
 EMAIL_DESTINO = os.environ.get("EMAIL_DESTINO")
+BREVO_API_KEY = os.environ.get("BREVO_API_KEY")
 
 
 def enviar_email(cliente, status_horario, valor):
-  msg = MIMEMultipart()
-  msg["From"] = EMAIL_REMETENTE
-  msg["To"] = EMAIL_DESTINO
-  msg["Subject"] = f"Relatório de Atendimento - {cliente}"
+  url = "https://api.brevo.com/v3/smtp/email"
+  headers = {
+      "accept": "application/json",
+      "api-key": BREVO_API_KEY,
+      "content-type": "application/json",
+  }
 
   corpo = f"""Olá,
 
@@ -31,13 +31,19 @@ Seguimos à disposição para automatizar e escalar seus processos.
 Atenciosamente,
 Equipe de CRM, Agentes de IA e Automação
 """
-  msg.attach(MIMEText(corpo, "plain", "utf-8"))
 
-  # Conexão SMTP via TLS na porta 587 (compatível com o Render)
-  with smtplib.SMTP("smtp.gmail.com", 587) as servidor:
-    servidor.starttls()
-    servidor.login(EMAIL_REMETENTE, EMAIL_SENHA)
-    servidor.send_message(msg)
+  payload = {
+      "sender": {
+          "name": "Equipe CRM e Automação",
+          "email": EMAIL_REMETENTE,
+      },
+      "to": [{"email": EMAIL_DESTINO}],
+      "subject": f"Relatório de Atendimento - {cliente}",
+      "textContent": corpo,
+  }
+
+  resposta = requests.post(url, json=payload, headers=headers, timeout=10)
+  resposta.raise_for_status()
 
 
 @app.route("/", methods=["GET"])
