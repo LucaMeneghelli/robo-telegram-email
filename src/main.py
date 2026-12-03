@@ -1,73 +1,78 @@
+import json
 import os
-import requests
 import smtplib
+import urllib.request
+from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
-from string import Template
 
-# --- CONFIGURAÇÕES (Vêm dos Secrets do GitHub) ---
-TELEGRAM_TOKEN = os.environ["TELEGRAM_TOKEN"]
-MEU_CHAT_ID = os.environ["MEU_CHAT_ID"] 
-EMAIL_USER = os.environ["EMAIL_USER"]
-EMAIL_PASSWORD = os.environ["EMAIL_PASSWORD"]
-EMAIL_CHEFE = os.environ["EMAIL_CHEFE"]
+TOKEN = os.environ.get("TELEGRAM_TOKEN")
+CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID")
+EMAIL_REMETENTE = os.environ.get("EMAIL_REMETENTE")
+EMAIL_SENHA = os.environ.get("EMAIL_SENHA")
+EMAIL_DESTINO = os.environ.get("EMAIL_DESTINO")
 
-# --- MODELO DO E-MAIL ---
-TEMPLATE_EMAIL = """
-Olá,
 
-Segue o relatório de atividade em campo:
+def buscar_ultima_mensagem():
+  url = f"https://api.telegram.org/bot{TOKEN}/getUpdates"
+  resposta = urllib.request.urlopen(url)
+  dados = json.loads(resposta.read().decode())
 
-- Local / Cliente: $campo1
-- Serviço Realizado: $campo2
-- Status / Observações: $campo3
+  if not dados.get("result"):
+    return None
+
+  for item in reversed(dados["result"]):
+    mensagem = item.get("message", {})
+    if str(mensagem.get("chat", {}).get("id")) == str(CHAT_ID):
+      texto = mensagem.get("text", "")
+      if ";" in texto:
+        return texto
+  return None
+
+
+def enviar_email(cliente, status_horario, valor):
+  msg = MIMEMultipart()
+  msg["From"] = EMAIL_REMETENTE
+  msg["To"] = EMAIL_DESTINO
+  msg["Subject"] = f"Relatório de Atendimento - {cliente}"
+
+  corpo = f"""Olá,
+
+Segue a atualização de atendimento da nossa empresa especializada em CRM, Agentes de IA e Automação:
+
+- Cliente: {cliente}
+- Horário / Status do Atendimento: {status_horario}
+- Valor: R$ {valor}
+
+Seguimos à disposição para automatizar e escalar seus processos.
 
 Atenciosamente,
+Equipe de CRM, Agentes de IA e Automação
 """
+  msg.attach(MIMEText(corpo, "plain", "utf-8"))
 
-def enviar_email(assunto, corpo):
-    msg = MIMEText(corpo, "plain", "utf-8")
-    msg["Subject"] = assunto
-    msg["From"] = EMAIL_USER
-    msg["To"] = EMAIL_CHEFE
+  with smtplib.SMTP_SSL("smtp.gmail.com", 465) as servidor:
+    servidor.login(EMAIL_REMETENTE, EMAIL_SENHA)
+    servidor.send_message(msg)
+  print("E-mail enviado com sucesso!")
 
-    with smtplib.SMTP_SSL("smtp.gmail.com", 465) as server:
-        server.login(EMAIL_USER, EMAIL_PASSWORD)
-        server.send_message(msg)
-    print("E-mail enviado com sucesso!")
 
-def processar_telegram():
-    url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/getUpdates"
-    resposta = requests.get(url).json()
+def main():
+  texto_telegram = buscar_ultima_mensagem()
+  if not texto_telegram:
+    print(
+        "Nenhuma mensagem válida encontrada (use: Cliente; Horário/Status;"
+        " Valor)."
+    )
+    return
 
-    if not resposta.get("ok") or not resposta.get("result"):
-        print("Nenhuma mensagem nova.")
-        return
+  partes = [p.strip() for p in texto_telegram.split(";")]
+  if len(partes) < 3:
+    print(f"Formato inválido: '{texto_telegram}'.")
+    return
 
-    ultimo_update_id = None
+  cliente, status_horario, valor = partes[0], partes[1], partes[2]
+  enviar_email(cliente, status_horario, valor)
 
-    for update in resposta["result"]:
-        ultimo_update_id = update["update_id"]
-        mensagem = update.get("message", {})
-        chat_id = str(mensagem.get("chat", {}).get("id", ""))
-        texto = mensagem.get("text", "")
-
-        if chat_id == MEU_CHAT_ID and ";" in texto:
-            partes = [p.strip() for p in texto.split(";")]
-            
-            if len(partes) >= 3:
-                template = Template(TEMPLATE_EMAIL)
-                corpo_final = template.safe_substitute(
-                    campo1=partes[0],
-                    campo2=partes[1],
-                    campo3=partes[2]
-                )
-                assunto = f"Relatório de Campo - {partes[0]}"
-                enviar_email(assunto, corpo_final)
-            else:
-                print(f"Mensagem ignorada (faltam lacunas): {texto}")
-
-    if ultimo_update_id is not None:
-        requests.get(f"{url}?offset={ultimo_update_id + 1}")
 
 if __name__ == "__main__":
-    processar_telegram()
+  main()
