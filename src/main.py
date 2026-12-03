@@ -33,7 +33,9 @@ Equipe de CRM, Agentes de IA e Automação
 """
   msg.attach(MIMEText(corpo, "plain", "utf-8"))
 
-  with smtplib.SMTP_SSL("smtp.gmail.com", 465) as servidor:
+  # Conexão SMTP via TLS na porta 587 (compatível com o Render)
+  with smtplib.SMTP("smtp.gmail.com", 587) as servidor:
+    servidor.starttls()
     servidor.login(EMAIL_REMETENTE, EMAIL_SENHA)
     servidor.send_message(msg)
 
